@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yinfeng.indexer.storage.postgres.mapper.IngestXmlMapper">
+
+    <select id="upsertBlock" resultType="long">
+        INSERT INTO chain_block (chain_network_id, block_number, block_hash, parent_hash, block_time, is_canonical, finality_status)
+        VALUES (#{networkId}, #{blockNumber}, #{blockHash}, #{parentHash}, #{blockTime}, TRUE, #{finalityStatus})
+        ON CONFLICT (chain_network_id, block_hash) DO UPDATE
+        SET is_canonical = TRUE, finality_status = EXCLUDED.finality_status
+        RETURNING id
+    </select>
+
+    <select id="upsertTransaction" resultType="long">
+        INSERT INTO chain_transaction (chain_network_id, block_id, block_number, tx_hash, transaction_index, status)
+        VALUES (#{networkId}, #{blockId}, #{blockNumber}, #{txHash}, #{txIndex}, 'success')
+        ON CONFLICT (chain_network_id, block_id, tx_hash) DO UPDATE SET tx_hash = EXCLUDED.tx_hash
+        RETURNING id
+    </select>
+
+    <select id="upsertToken" resultType="long">
+        INSERT INTO chain_token (chain_network_id, contract_address, token_type)
+        VALUES (#{networkId}, #{contractAddress}, #{tokenType})
+        ON CONFLICT (chain_network_id, contract_address) DO UPDATE
+        SET token_type = EXCLUDED.token_type, updated_at = NOW()
+        RETURNING id
+    </select>
+
+    <select id="existsAlcTupleDup" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM chain_transfer
+            WHERE chain_network_id = #{networkId}
+              AND transaction_id = #{txId}
+              AND token_id = #{tokenId}
+              AND from_address = #{fromAddress}
+              AND to_address = #{toAddress}
+              AND amount = CAST(#{amount} AS NUMERIC(78, 0))
+              AND transfer_type = #{transferType}
+        )
+    </select>
+
+    <select id="existsCanonicalOrAlcDup" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM chain_transfer
+            WHERE chain_network_id = #{networkId}
+              AND transaction_id = #{txId}
+              AND (
+                  event_index = #{eventIndex}
+                  OR (
+                      event_index LIKE 'alc:%'
+                      AND token_id = #{tokenId}
+                      AND from_address = #{fromAddress}
+                      AND to_address = #{toAddress}
+                      AND amount = CAST(#{amount} AS NUMERIC(78, 0))
+                      AND transfer_type = #{transferType}
+                  )
+              )
+        )
+    </select>
+
+    <insert id="insertTransferIgnoreConflict">
+        INSERT INTO chain_transfer
+        (chain_network_id, block_id, block_number, transaction_id, tx_hash, token_id, task_key,
+         from_address, to_address, amount, transfer_type, event_index, decoder_name, decoder_version)
+        VALUES (#{networkId}, #{blockId}, #{blockNumber}, #{txId}, #{txHash}, #{tokenId}, #{taskKey},
+                #{fromAddress}, #{toAddress}, CAST(#{amount} AS NUMERIC(78, 0)), #{transferType}, #{eventIndex},
+                #{decoderName}, #{decoderVersion})
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <insert id="upsertCursor">
+        INSERT INTO indexer_cursor (chain_network_id, task_key, last_scanned_height, last_block_hash, updated_at)
+        VALUES (#{networkId}, #{taskKey}, #{lastHeight}, #{lastHash}, NOW())
+        ON CONFLICT (chain_network_id, task_key) DO UPDATE
+        SET last_scanned_height = EXCLUDED.last_scanned_height,
+            last_block_hash = EXCLUDED.last_block_hash,
+            updated_at = NOW()
+    </insert>
+
+    <update id="rewindCursors">
+        UPDATE indexer_cursor
+        SET last_scanned_height = #{newHeight},
+            last_block_hash = #{newHash},
+            reorg_events = reorg_events + 1,
+            updated_at = NOW()
+        WHERE chain_network_id = #{networkId}
+    </update>
+
+    <insert id="upsertTask">
+        INSERT INTO indexer_task
+        (chain_network_id, task_key, decoder_name, decoder_version, scope_name, scope_params, start_height, is_enabled, updated_at)
+        VALUES (#{networkId}, #{taskKey}, #{decoderName}, #{decoderVersion}, #{scopeName},
+                CAST(#{scopeParamsJson} AS JSONB), #{startHeight}, #{enabled}, NOW())
+        ON CONFLICT (chain_network_id, task_key) DO UPDATE
+        SET decoder_name = EXCLUDED.decoder_name,
+            decoder_version = EXCLUDED.decoder_version,
+            scope_name = EXCLUDED.scope_name,
+            scope_params = EXCLUDED.scope_params,
+            start_height = EXCLUDED.start_height,
+            is_enabled = EXCLUDED.is_enabled,
+            updated_at = NOW()
+    </insert>
+
+    <select id="selectTaskOverviews" resultType="map">
+        SELECT t.task_key, t.decoder_name, t.decoder_version, t.scope_name, t.is_enabled, t.start_height,
+               COALESCE(c.last_scanned_height, 0) AS last_scanned_height,
+               COALESCE(c.last_block_hash, '') AS last_block_hash,
+               COALESCE(c.reorg_events, 0) AS reorg_events
+        FROM indexer_task t
+        LEFT JOIN indexer_cursor c
+          ON c.chain_network_id = t.chain_network_id AND c.task_key = t.task_key
+        WHERE t.chain_network_id = #{networkId}
+        ORDER BY t.task_key ASC
+    </select>
+
+    <select id="selectTransfersKeyset" resultType="map">
+        SELECT ct.id, ct.task_key, ct.block_number, ct.tx_hash, tk.contract_address, tk.symbol, tk.decimals,
+               ct.from_address, ct.to_address, ct.amount::text AS amount_raw, ct.transfer_type, ct.event_index,
+               ct.decoder_name, ct.decoder_version
+        FROM chain_transfer ct
+        JOIN chain_token tk ON tk.id = ct.token_id
+        WHERE ct.chain_network_id = #{networkId}
+        <if test="taskKey != null and taskKey != ''">
+            AND ct.task_key = #{taskKey}
+        </if>
+        <if test="tokenAddress != null and tokenAddress != ''">
+            AND tk.contract_address = #{tokenAddress}
+        </if>
+        <if test="address != null and address != ''">
+            AND (ct.from_address = #{address} OR ct.to_address = #{address})
+        </if>
+        <if test="hasCursor">
+            AND (ct.block_number, ct.id) &lt; (#{cursorBlock}, #{cursorId})
+        </if>
+        ORDER BY ct.block_number DESC, ct.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectTransferWebhookEndpointIds" resultType="long">
+        SELECT id FROM webhook_endpoint
+        WHERE chain_network_id = #{networkId}
+          AND is_enabled = TRUE
+          AND (cardinality(events) = 0 OR 'transfer' = ANY(events))
+    </select>
+
+    <insert id="enqueueWebhookDelivery">
+        INSERT INTO webhook_delivery (endpoint_id, chain_network_id, task_key, event_id, payload, status, updated_at)
+        SELECT #{endpointId}, #{networkId}, #{taskKey}, #{eventId}, CAST(#{payloadJson} AS JSONB), 'pending', NOW()
+        WHERE NOT EXISTS (
+            SELECT 1 FROM webhook_delivery WHERE endpoint_id = #{endpointId} AND event_id = #{eventId}
+        )
+    </insert>
+</mapper>

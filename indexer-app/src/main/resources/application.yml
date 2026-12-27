@@ -1,0 +1,29 @@
+# 多链数据索引平台（Java 21 + Spring Boot 3.5 + MyBatis-Plus 3.5）基础配置
+spring:
+  application:
+    name: multi-chain-indexer-java
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:test}
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,metrics
+      base-path: /actuator
+      path-mapping:
+        prometheus: metrics
+  endpoint:
+    health:
+      show-details: never
+
+indexer:
+  mode: ${INDEXER_MODE:all}
+  auth:
+    username: ${ADMIN_USER:admin}
+    password: ${ADMIN_PASS:admin123}
+    secret: ${ADMIN_AUTH_SECRET:}
+    ttl: 24h

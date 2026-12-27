@@ -1,0 +1,95 @@
+# ==============================================================================
+# 测试环境配置（Sepolia / Nile）/ Test Environment Config
+# 端口与 Go 版隔离：默认 API 监听 :18081（Go 版使用 :18080）；前端直接复用 web/
+# ==============================================================================
+server:
+  port: 18081
+
+logging:
+  level:
+    root: INFO
+    com.yinfeng.indexer: INFO
+
+indexer:
+  environment: test
+  database:
+    url: ${TEST_JDBC_URL:}
+    username: ${TEST_DB_USER:postgres}
+    password: ${TEST_DB_PASSWORD:postgres}
+    max-pool-size: 20
+    min-idle: 5
+  chains:
+    - key: ethereum-sepolia
+      adapter: evm
+      enabled: ${ETH_SEPOLIA_ENABLED:true}
+      rpc-url: ${SEPOLIA_RPC_URL:}
+      rpc-urls:
+        - ${ALCHEMY_SEPOLIA_RPC_URL:}
+      alchemy-rpc-url: ${ALCHEMY_SEPOLIA_RPC_URL:}
+      gap-policy: halt
+      expected-chain-id: "11155111"
+      confirmations: 6
+      use-finalized-head: false
+      max-reorg-depth: 64
+      batch-size: 10
+      header-batch-size: 10
+      poll-interval: 12s
+      rpc-timeout: 15s
+      rpc-max-retries: 3
+      tasks:
+        - task-key: sepolia_erc20_all
+          decoder: erc20_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        - task-key: sepolia_erc721_all
+          decoder: erc721_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        - task-key: sepolia_native_eth
+          decoder: native_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: false
+
+    - key: tron-nile
+      adapter: tron
+      enabled: ${TRON_NILE_ENABLED:false}
+      rpc-url: ${TRON_NILE_RPC_URL:}
+      api-key: ${TRON_NILE_API_KEY:}
+      expected-chain-id: "0xcd8690dc"
+      confirmations: 10
+      use-finalized-head: true
+      max-reorg-depth: 64
+      batch-size: 5
+      header-batch-size: 5
+      poll-interval: 12s
+      rpc-timeout: 15s
+      rpc-max-retries: 3
+      tasks:
+        - task-key: nile_trc20_all
+          decoder: trc20_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        - task-key: nile_native_trx
+          decoder: native_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        # 1~5 个任意 TRC-20 合约自动下推 TronGrid /v1/contracts/{addr}/events 轻量接口
+        - task-key: nile_usdt_only
+          decoder: trc20_transfer
+          decoder-version: v1
+          scope: contract
+          scope-params:
+            contracts:
+              - TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf
+          start-block: 0
+          enabled: false

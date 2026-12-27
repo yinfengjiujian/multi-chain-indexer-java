@@ -1,0 +1,96 @@
+# ==============================================================================
+# 生产环境配置（主网）/ Production Environment Config
+# 端口与 Go 版隔离：默认 API 监听 :28081（Go 版使用 :28080）；独立生产库与独立 Key
+# ==============================================================================
+server:
+  port: 28081
+
+logging:
+  level:
+    root: INFO
+    com.yinfeng.indexer: INFO
+
+indexer:
+  environment: production
+  database:
+    url: ${PROD_JDBC_URL:}
+    username: ${PROD_DB_USER:}
+    password: ${PROD_DB_PASSWORD:}
+    max-pool-size: 40
+    min-idle: 10
+  chains:
+    - key: ethereum-mainnet
+      adapter: evm
+      enabled: ${ETH_MAINNET_ENABLED:false}
+      rpc-url: ${ETH_MAINNET_RPC_URL:}
+      rpc-urls:
+        - ${ALCHEMY_MAINNET_RPC_URL:}
+      alchemy-rpc-url: ${ALCHEMY_MAINNET_RPC_URL:}
+      gap-policy: halt
+      expected-chain-id: "1"
+      confirmations: 12
+      use-finalized-head: true
+      max-reorg-depth: 64
+      batch-size: 10
+      header-batch-size: 10
+      poll-interval: 12s
+      rpc-timeout: 15s
+      rpc-max-retries: 3
+      tasks:
+        - task-key: mainnet_erc20_all
+          decoder: erc20_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        - task-key: mainnet_erc721_all
+          decoder: erc721_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        - task-key: mainnet_native_eth
+          decoder: native_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: false
+
+    - key: tron-mainnet
+      adapter: tron
+      enabled: ${TRON_MAINNET_ENABLED:false}
+      rpc-url: ${TRON_MAINNET_RPC_URL:}
+      api-key: ${TRON_MAINNET_API_KEY:}
+      expected-chain-id: "0x2b6653dc"
+      confirmations: 19
+      use-finalized-head: true
+      max-reorg-depth: 64
+      batch-size: 1
+      header-batch-size: 5
+      poll-interval: 12s
+      rpc-timeout: 15s
+      rpc-max-retries: 3
+      tasks:
+        # 免费 Key 验证阶段默认关闭全量 TRC-20（易触发 suspended for 30 s）；付费/私有节点后改 true
+        - task-key: tron_mainnet_trc20_all
+          decoder: trc20_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: false
+        - task-key: tron_mainnet_native_trx
+          decoder: native_transfer
+          decoder-version: v1
+          scope: full
+          start-block: 0
+          enabled: true
+        # 免费 Key 推荐验证模式：1~5 个任意 TRC-20 合约自动下推 TronGrid 轻量事件接口
+        - task-key: tron_mainnet_usdt_only
+          decoder: trc20_transfer
+          decoder-version: v1
+          scope: contract
+          scope-params:
+            contracts:
+              - TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
+          start-block: 0
+          enabled: false
