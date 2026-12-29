@@ -22,7 +22,7 @@ import java.util.Map;
  * EVM 区块头批量扫描与事件采集器（支持 eth_getLogs 二分拆批与按需原生 ETH 扫块 + Receipt 状态过滤）。
  * EVM block header and event scanner with automatic eth_getLogs bisection and on-demand native ETH scanning.
  */
-public class EvmScanner implements ChainPorts.BlockScanner, ChainPorts.EventScanner, ChainPorts.RpcHistoryScanner {
+public class EvmScanner implements ChainPorts.RpcHistoryScanner {
     private final FailoverEvmClient client;
     private final long chainNetworkId;
     private final int headerBatchSize;

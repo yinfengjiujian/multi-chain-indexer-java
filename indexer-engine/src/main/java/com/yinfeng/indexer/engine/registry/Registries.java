@@ -95,10 +95,8 @@ public final class Registries {
             return m == null ? Optional.empty() : Optional.ofNullable(m.get(name.toLowerCase()));
         }
 
-        public Map<Long, List<String>> snapshotNames() {
-            Map<Long, List<String>> out = new ConcurrentHashMap<>();
-            byNetwork.forEach((netId, m) -> out.put(netId, new ArrayList<>(m.keySet())));
-            return out;
+        public List<String> names(long chainNetworkId) {
+            return List.copyOf(byNetwork.getOrDefault(chainNetworkId, Map.of()).keySet());
         }
     }
 }

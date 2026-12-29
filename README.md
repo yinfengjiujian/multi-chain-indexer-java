@@ -8,34 +8,32 @@
 
 ---
 
-## 目录分层（经典 Spring Boot `Controller → Service → ServiceImpl → Mapper/XML → Entity`）
+## 代码组织（按业务分包，包内分层）
 
-打开 `indexer-app` 与 `indexer-storage`，按你最熟悉的业务三层结构组织：
+以转账查询为例：`TransferController → TransferService → StorePorts.QueryStore → PostgresQueryStore → IngestXmlMapper`。
+单一实现的业务服务直接使用 `@Service`，只有需要切换实现的存储、链适配器等边界保留接口。
 
 ```text
 indexer-app/src/main/java/com/yinfeng/indexer/app/
-├── controller/                  # 瘦 Controller：只接请求、调 Service、返回结果
-│   ├── HealthController         # GET /healthz
-│   ├── AuthController           # POST /api/v1/auth/login, GET /api/v1/auth/me
-│   ├── ChainQueryController     # /api/v1/chains, /status, /tasks
-│   ├── TransferController       # GET /api/v1/transfers (Keyset 分页)
-│   ├── WatchedAddressController # /api/v1/watched-addresses/**
-│   ├── WebhookController        # /api/v1/webhooks/**, /webhook-deliveries/**
-│   ├── FailedEventController    # /api/v1/failed-events/**
-│   ├── BackfillController       # /api/v1/backfill-config, /backfill-jobs/**
-│   └── SyncGapController        # /api/v1/sync-gaps/**
-├── service/                     # 业务接口（每个业务域一个独立接口）
-│   └── impl/                    # @Service 实现类（参数校验、业务编排、DTO 组装）
-├── api/GlobalExceptionHandler   # 全局异常脱敏（400 / 404 / 500）
+├── transfer/                    # TransferController、TransferService、TransferPage
+├── chain/                       # 网络注册、链状态和任务查询
+├── address/                     # 监听地址
+├── webhook/                     # 回调端点和投递记录
+├── failedevent/                 # 失败事件
+├── backfill/                    # 历史回填
+├── gap/                         # 同步缺口
+├── auth/                        # 登录和当前用户
+├── api/                         # 健康检查、全局异常、通用列表响应和参数解析
 ├── security/                    # AuthManager (HMAC Bearer) + AuthAndLoggingFilter
 ├── config/                      # IndexerProperties + StoreConfiguration
-└── bootstrap/IndexerBootstrap   # 7 步启动流水线 + 后台扫块/回填/Webhook 编排
+└── bootstrap/                   # IndexerBootstrap 管生命周期，ChainFactory 装配链，BackgroundJobs 调度任务
 
 indexer-storage/src/main/java/com/yinfeng/indexer/storage/postgres/
 ├── entity/                      # 10 张表各一个独立 Entity（ChainNetwork / ChainBlock / ChainToken / IndexerCursor / WatchedAddress / WebhookEndpoint / WebhookDelivery / FailedEvent / BackfillJob / SyncGap）
 ├── mapper/                      # 每张表一个独立 DAO（extends BaseMapper<T>）+ IngestXmlMapper（仅保留复杂 JOIN / UPSERT / 防重 SQL）
 ├── typehandler/                 # PgStringArrayTypeHandler（PG TEXT[] ↔ List<String>）
-└── PostgresIndexerStore         # 单表全走 MyBatis-Plus Entity/Wrapper；仅复杂查询/防重/SKIP LOCKED 走 SQL
+├── Postgres*Store               # 按采集、查询、回填、地址、Webhook、失败事件、缺口、代币拆分
+└── PostgresBatchWriter          # 实时和回填共享事务写入、去重与 Webhook 入队；仅实时推进游标
 ```
 
 ## 模块结构（Maven 多模块）
@@ -46,7 +44,7 @@ indexer-storage/src/main/java/com/yinfeng/indexer/storage/postgres/
 | `indexer-storage` | MyBatis-Plus 3.5.19 CRUD + Mapper XML 原子落库/双向 `alc:` 防重/级联回滚/Keyset + Flyway `V1~V5` + 专用物理连接 `pg_try_advisory_lock` + `MemoryIndexerStore` | `internal/storage/` + `migrations/` |
 | `indexer-chains` | **EVM**（`FailoverEvmClient`、4444/区间超限分类、`eth_getLogs` 二分、原生 ETH 回执校验、ERC20/ERC721/Native、`AbiCodec`、`BlockTimeResolver`、`AlchemyHistoryProvider`）<br>**TRON**（纯 Java Base58Check 保留大小写、`MinInterval` 节流、`suspended for N s` 退避、`recentBlocks` 缓存、**1~5 任意 TRC-20 合约下推 + 404 自动回退**、TronGrid 回填） | `internal/chains/evm/` + `internal/chains/tron/` |
 | `indexer-engine` | 注册表、`full/contract/address/composite` Scope、`AddressReloader` 热加载、`Ingestor` 一次采集扇出与 Reorg 深度熔断、JDK 21 虚拟线程 `ChainScheduler`、`TokenMetaWorker`、`BackfillWorker`、`WebhookWorker`（HMAC-SHA256） | `internal/engine/` + `internal/webhook/` |
-| `indexer-app` | Spring Boot 3.5.16 主应用、7 步 `IndexerBootstrap`、防混库强校验、`AuthManager` + 脱敏日志过滤器、全部 REST API、Actuator Prometheus `/actuator/metrics` | `cmd/indexer/` + `internal/api/` |
+| `indexer-app` | Spring Boot 3.5.16 主应用、启动编排与防混库强校验、`AuthManager` + 脱敏日志过滤器、全部 REST API、Actuator Prometheus `/actuator/metrics` | `cmd/indexer/` + `internal/api/` |
 
 ---
 

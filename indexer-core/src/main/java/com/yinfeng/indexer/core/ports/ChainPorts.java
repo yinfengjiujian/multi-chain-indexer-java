@@ -95,8 +95,5 @@ public final class ChainPorts {
     }
 
     /** RPC 区间回填扫描器。/ RPC range backfill scanner. */
-    public interface RpcHistoryScanner {
-        List<CoreModels.RawBlock> fetchBlocks(long fromHeight, long toHeight);
-        List<CoreModels.RawEvent> fetchEvents(CoreModels.QueryPlan plan);
-    }
+    public interface RpcHistoryScanner extends BlockScanner, EventScanner {}
 }

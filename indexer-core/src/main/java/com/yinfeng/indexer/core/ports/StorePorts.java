@@ -40,14 +40,15 @@ public final class StorePorts {
         List<CoreModels.StoredTransfer> listDecodedTransfers(CoreModels.DecodedTransferFilter filter);
     }
 
-    /** 管理后台 CRUD 存储（监听地址、Webhook、死信队列）。/ Admin CRUD store. */
-    public interface AdminStore {
+    public interface WatchedAddressStore {
         List<PlatformModels.WatchedAddress> listWatchedAddresses(long chainNetworkId);
         List<PlatformModels.WatchedAddress> listWatchedAddressUpdatesSince(long chainNetworkId, long lastId, int limit);
         PlatformModels.WatchedAddress createWatchedAddress(long chainNetworkId, String address, String label, boolean enabled);
         PlatformModels.WatchedAddress updateWatchedAddress(long chainNetworkId, long id, String label, Boolean enabled);
         void deleteWatchedAddress(long chainNetworkId, long id);
+    }
 
+    public interface WebhookStore {
         List<PlatformModels.WebhookEndpoint> listWebhookEndpoints(long chainNetworkId);
         PlatformModels.WebhookEndpoint createWebhookEndpoint(PlatformModels.WebhookEndpoint ep);
         PlatformModels.WebhookEndpoint updateWebhookEndpoint(long chainNetworkId, long id, String url, String secretEnvKey, List<String> events, Boolean enabled);
@@ -57,7 +58,9 @@ public final class StorePorts {
         List<PlatformModels.WebhookDelivery> listDueWebhookDeliveries(int limit);
         void updateWebhookDeliveryResult(long id, String status, int attemptCount, int httpStatus, String lastError, Instant nextRetryAt);
         void retryWebhookDelivery(long chainNetworkId, long id);
+    }
 
+    public interface FailedEventStore {
         List<PlatformModels.FailedEvent> listFailedEvents(long chainNetworkId, String status, int limit);
         void updateFailedEventStatus(long chainNetworkId, long id, String status);
     }

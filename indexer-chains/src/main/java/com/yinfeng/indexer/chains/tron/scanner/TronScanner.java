@@ -22,7 +22,7 @@ import java.util.Set;
  * 波场区块与事件扫描器（含 recentBlocks 16 块缓存、1~5 任意 TRC-20 合约下推与 404 自动回退整块回执）。
  * TRON scanner with bounded recentBlocks cache, 1-5 contract TronGrid push-down, and automatic receipt fallback.
  */
-public class TronScanner implements ChainPorts.BlockScanner, ChainPorts.EventScanner, ChainPorts.RpcHistoryScanner {
+public class TronScanner implements ChainPorts.RpcHistoryScanner {
     /** 触发按合约下推 TronGrid 事件接口的最大合约数。/ Max contracts eligible for TronGrid event push-down. */
     public static final int MAX_PUSH_DOWN_CONTRACTS = 5;
 

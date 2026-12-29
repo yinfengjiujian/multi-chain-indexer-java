@@ -24,10 +24,10 @@ public class WebhookWorker {
     private static final Logger log = LoggerFactory.getLogger(WebhookWorker.class);
     private static final int MAX_ATTEMPTS = 5;
 
-    private final StorePorts.AdminStore store;
+    private final StorePorts.WebhookStore store;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
-    public WebhookWorker(StorePorts.AdminStore store) {
+    public WebhookWorker(StorePorts.WebhookStore store) {
         this.store = store;
     }
 

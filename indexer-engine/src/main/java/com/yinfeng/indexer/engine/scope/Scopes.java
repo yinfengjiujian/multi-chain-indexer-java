@@ -163,21 +163,21 @@ public final class Scopes {
      * Incremental watched-address hot reloader advancing monotonically by id cursor.
      */
     public static class AddressReloader {
-        private final StorePorts.AdminStore adminStore;
+        private final StorePorts.WatchedAddressStore addressStore;
         private final long chainNetworkId;
         private final List<ChainPorts.DynamicAddressScope> targets;
         private final AtomicLong lastId = new AtomicLong(0L);
 
-        public AddressReloader(StorePorts.AdminStore adminStore, long chainNetworkId,
+        public AddressReloader(StorePorts.WatchedAddressStore addressStore, long chainNetworkId,
                                List<ChainPorts.DynamicAddressScope> targets) {
-            this.adminStore = adminStore;
+            this.addressStore = addressStore;
             this.chainNetworkId = chainNetworkId;
             this.targets = List.copyOf(targets);
         }
 
         public int reloadOnce() {
             if (targets.isEmpty()) return 0;
-            var updates = adminStore.listWatchedAddressUpdatesSince(chainNetworkId, lastId.get(), 500);
+            var updates = addressStore.listWatchedAddressUpdatesSince(chainNetworkId, lastId.get(), 500);
             long maxId = lastId.get();
             for (var wa : updates) {
                 for (var scope : targets) {

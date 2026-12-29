@@ -26,7 +26,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public class MemoryIndexerStore implements
         StorePorts.IngestStore,
         StorePorts.QueryStore,
-        StorePorts.AdminStore,
+        StorePorts.WatchedAddressStore,
+        StorePorts.WebhookStore,
+        StorePorts.FailedEventStore,
         StorePorts.BackfillStore,
         StorePorts.GapStore,
         StorePorts.TokenMetaStore {
@@ -39,7 +41,7 @@ public class MemoryIndexerStore implements
     private final Map<Long, Map<String, CoreModels.CursorTip>> cursors = new HashMap<>();
     private final Map<Long, Map<String, Long>> reorgCounts = new HashMap<>();
     private final Map<Long, List<CoreModels.StoredTransfer>> transfers = new HashMap<>();
-    private final Map<Long, Set<String>> dedupKeys = new HashMap<>();
+    private final Map<Long, TransferIndex> transferIndexes = new HashMap<>();
     private final Map<Long, Map<String, PlatformModels.TokenMeta>> tokens = new HashMap<>();
     private final Map<Long, PlatformModels.WatchedAddress> watched = new LinkedHashMap<>();
     private final Map<Long, PlatformModels.WebhookEndpoint> endpoints = new LinkedHashMap<>();
@@ -126,7 +128,7 @@ public class MemoryIndexerStore implements
         ChainConstants.ChainType chainType = info == null ? ChainConstants.ChainType.EVM : info.chainType();
 
         List<CoreModels.StoredTransfer> list = transfers.computeIfAbsent(netId, k -> new ArrayList<>());
-        Set<String> seen = dedupKeys.computeIfAbsent(netId, k -> new HashSet<>());
+        TransferIndex index = transferIndexes.computeIfAbsent(netId, k -> new TransferIndex());
         Map<String, PlatformModels.TokenMeta> tokMap = tokens.computeIfAbsent(netId, k -> new HashMap<>());
         long inserted = 0;
 
@@ -134,21 +136,8 @@ public class MemoryIndexerStore implements
             if (commit.records() != null) {
                 for (CoreModels.DecodedRecord rec : commit.records()) {
                     CoreModels.DecodedTransfer tr = rec.transfer();
-                    if (tr == null) continue;
+                    if (tr == null || !index.add(tr)) continue;
                     String amountStr = tr.amount() == null ? "0" : tr.amount().toString();
-                    String tupleKey = "T|" + tr.txHash() + "|" + tr.tokenAddress() + "|" + tr.fromAddress()
-                            + "|" + tr.toAddress() + "|" + amountStr + "|" + tr.transferType().value();
-                    String eventKey = "E|" + tr.txHash() + "|" + tr.eventIndex();
-                    if (tr.eventIndex().startsWith("alc:")) {
-                        if (seen.contains(tupleKey)) continue;
-                    } else {
-                        if (seen.contains(eventKey) || seen.contains("A|" + tupleKey)) continue;
-                    }
-                    seen.add(eventKey);
-                    if (tr.eventIndex().startsWith("alc:")) {
-                        seen.add("A|" + tupleKey);
-                    }
-                    seen.add(tupleKey);
 
                     tokMap.computeIfAbsent(tr.tokenAddress(), addr -> new PlatformModels.TokenMeta(
                             seq.getAndIncrement(), netId, addr,
@@ -206,17 +195,9 @@ public class MemoryIndexerStore implements
         List<CoreModels.StoredTransfer> list = transfers.get(chainNetworkId);
         if (list != null) {
             list.removeIf(t -> t.transfer().blockHeight() >= fromHeight);
-            Set<String> rebuilt = new HashSet<>();
-            for (CoreModels.StoredTransfer st : list) {
-                CoreModels.DecodedTransfer tr = st.transfer();
-                String amt = tr.amount() == null ? "0" : tr.amount().toString();
-                String tk = "T|" + tr.txHash() + "|" + tr.tokenAddress() + "|" + tr.fromAddress()
-                        + "|" + tr.toAddress() + "|" + amt + "|" + tr.transferType().value();
-                rebuilt.add("E|" + tr.txHash() + "|" + tr.eventIndex());
-                rebuilt.add(tk);
-                if (tr.eventIndex().startsWith("alc:")) rebuilt.add("A|" + tk);
-            }
-            dedupKeys.put(chainNetworkId, rebuilt);
+            var rebuilt = new TransferIndex();
+            list.forEach(row -> rebuilt.add(row.transfer()));
+            transferIndexes.put(chainNetworkId, rebuilt);
         }
         if (fromHeight <= 0 || blkMap == null || !blkMap.containsKey(fromHeight - 1)) {
             cursors.remove(chainNetworkId);
